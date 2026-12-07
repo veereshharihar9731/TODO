@@ -1,119 +1,20 @@
 
-pipeline {
-    agent any
+FROM python:3.12-slim
 
-    environment {
-        DOCKER_IMAGE = "veereshharihar/todo-application"
-        CONTAINER_NAME = "todo-app"
-    }
+WORKDIR /app
 
-    stages {
+COPY requirements.txt .
 
-        stage('Checkout Source Code') {
-            steps {
-                echo 'Checking out Todo application source code'
-                checkout scm
-            }
-        }
+RUN pip install --no-cache-dir -r requirements.txt
 
-        stage('Validate HTML Application') {
-            steps {
-                echo 'Validating application files'
+COPY app.py .
+COPY templates/ ./templates/
 
-                sh '''
-                    test -f index.html
-                    test -f style.css
-                    test -f script.js
+RUN mkdir -p /app/data
 
-                    echo "All application files are available"
-                '''
-            }
-        }
+ENV DATABASE_PATH=/app/data/todo.db
+ENV PYTHONUNBUFFERED=1
 
-        stage('Build Docker Image') {
-            steps {
-                echo 'Building Todo application Docker image'
+EXPOSE 5000
 
-                sh '''
-                    docker build -t ${DOCKER_IMAGE}:${BUILD_NUMBER} .
-                    docker tag ${DOCKER_IMAGE}:${BUILD_NUMBER} ${DOCKER_IMAGE}:latest
-                '''
-            }
-        }
-
-        stage('Test Docker Image') {
-            steps {
-                echo 'Testing Docker image'
-
-                sh '''
-                    docker run -d \
-                        --name todo-test \
-                        -p 8085:80 \
-                        ${DOCKER_IMAGE}:${BUILD_NUMBER}
-
-                    sleep 3
-
-                    curl --fail http://localhost:8085/
-
-                    docker rm -f todo-test
-                '''
-            }
-        }
-
-        stage('Push Image to Docker Hub') {
-            steps {
-                withCredentials([
-                    usernamePassword(
-                        credentialsId: 'dockerhub-creds',
-                        usernameVariable: 'DOCKER_USER',
-                        passwordVariable: 'DOCKER_PASS'
-                    )
-                ]) {
-                    sh '''
-                        echo "$DOCKER_PASS" | docker login \
-                            -u "$DOCKER_USER" --password-stdin
-
-                        docker push ${DOCKER_IMAGE}:${BUILD_NUMBER}
-                        docker push ${DOCKER_IMAGE}:latest
-
-                        docker logout
-                    '''
-                }
-            }
-        }
-
-        stage('Deploy Todo Application') {
-            steps {
-                echo 'Deploying Todo application'
-
-                sh '''
-                    docker rm -f ${CONTAINER_NAME} || true
-
-                    docker run -d \
-                        --name ${CONTAINER_NAME} \
-                        -p 8080:80 \
-                        --restart unless-stopped \
-                        ${DOCKER_IMAGE}:${BUILD_NUMBER}
-
-                    sleep 3
-
-                    curl --fail http://localhost:8080/
-                '''
-            }
-        }
-    }
-
-    post {
-        success {
-            echo 'Todo application CI/CD pipeline completed successfully!'
-        }
-
-        failure {
-            echo 'Todo application CI/CD pipeline failed!'
-        }
-
-        always {
-            echo 'Pipeline execution completed'
-        }
-    }
-}
+CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "2", "app:app"]
