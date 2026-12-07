@@ -51,9 +51,9 @@ print('Todo application tests passed')
         }
 
         stage('Push to Docker Hub') {
-            agent {
-                label 'flask-deploy'
-            }
+    agent {
+        label 'flask-build'
+    }
             steps {
                 unstash 'todo-image'
 
